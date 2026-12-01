@@ -984,8 +984,8 @@ pcm1 = axes[0].pcolormesh(
 )
 
 pcm2 = axes[1].pcolormesh(
-    lon_SSC,
-    lat_SSC,
+    lon_LO,
+    lat_LO,
     DO_LO_bot_frame,
     shading='auto',
     # cmap='viridis_r',
