@@ -160,7 +160,7 @@ for gtagex in gtagexes:
                 z_rho, z_w = zrfun.get_z(h, zeta[t, :, :], S) # convert from coordinates to physical depths
                 dzr_all[t, :, :, :] = np.diff(z_w, axis=0) # sigma layer thickness at one time
                 z_w_all[t, :, :, :] = z_w # sigma layer boundaries at one time
-            # z_rho, z_w = zrfun.get_z(h, ds_raw.zeta.to_numpy(), S) # make sure to use zeta as an input to account for SSH variability!!!
+            # z_rho, z_w = zrfun.get_z(h, ds_raw.zeta.to_numpy(), S)
             # dzr = np.diff(z_w, axis=0) # vertical thickness of all cells [m]  
 
             # Now get oxygen values at every grid cell and convert to mg/L
