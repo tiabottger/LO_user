@@ -942,11 +942,11 @@ norm = FuncNorm(
 time_LO = pd.to_datetime(ds_LO['ocean_time'].values)
 time_SSC = pd.to_datetime(ds_LO['ocean_time'].values)
 
-# ------------------------------------------------------------
-# Create figure
-# ------------------------------------------------------------
+# ============================================================
+# Create figure LIVEOCEAN
+# ============================================================
 
-fig = plt.figure(figsize=(22, 10))
+fig = plt.figure(figsize=(18, 10))
 
 gs = fig.add_gridspec(
     2, 3,
@@ -1098,7 +1098,7 @@ def update(frame):
 # Create animation
 # ============================================================
 
-print('Creating animation...')
+print('Creating LiveOcean animation...')
 
 ani = FuncAnimation(
     fig,
@@ -1110,6 +1110,179 @@ ani = FuncAnimation(
 
 ani.save(
     out_dir / 'daily_DO_botcell_vs_bot146_LiveOcean.mp4',
+    writer='ffmpeg',
+    fps=6,
+    dpi=200
+)
+
+# ============================================================
+# Create figure SALISHSEACAST
+# ============================================================
+
+fig = plt.figure(figsize=(18, 10))
+
+gs = fig.add_gridspec(
+    2, 3,
+    width_ratios=[1, 1, 0.045],
+    height_ratios=[1, 3],
+    hspace=0.25,
+    wspace=0.05
+)
+
+# Time series spans all three columns
+ax_ts = fig.add_subplot(gs[0, :])
+
+# Map panels
+axes = [
+    fig.add_subplot(gs[1, 0]),
+    fig.add_subplot(gs[1, 1]),
+]
+
+# Dedicated colorbar axis
+cax = fig.add_subplot(gs[1, 2])
+# ------------------------------------------------------------
+# Initial frame
+# ------------------------------------------------------------
+
+pcm1 = axes[0].pcolormesh(
+    lon_SSC,
+    lat_SSC,
+    DO_SSC_frame,
+    shading='auto',
+    # cmap='viridis_r',
+    # vmin=DO_min,
+    # vmax=DO_max,
+    cmap=cmap_oxy,
+    norm=norm,
+)
+
+pcm2 = axes[1].pcolormesh(
+    lon_SSC,
+    lat_SSC,
+    DO_SSC_bot_frame,
+    shading='auto',
+    # cmap='viridis_r',
+    # vmin=DO_min,
+    # vmax=DO_max,
+    cmap=cmap_oxy,
+    norm=norm,
+)
+
+pfun.add_coast(axes[0], color='black', linewidth=0.8)
+pfun.add_coast(axes[1], color='black', linewidth=0.8)
+
+# ------------------------------------------------------------
+# Titles and labels
+# ------------------------------------------------------------
+
+axes[0].set_title('SalishSeaCast bottom 14.6%')
+axes[1].set_title('SalishSeaCast bottom cell')
+for ax in axes:
+    ax.set_facecolor('white')
+    
+    ax.set_xlabel('Longitude')
+    ax.set_ylabel('Latitude')
+
+    ax.set_xlim(lon_min, lon_max)
+    ax.set_ylim(lat_min, lat_max)
+
+# ------------------------------------------------------------
+# Plot hypoxic area time series
+# ------------------------------------------------------------
+
+# Use the same dates as the animation frames
+time = pd.to_datetime(time_LO)
+
+ax_ts.plot(
+    time, hyp_area_SSC_bot_ts, label='SalishSeaCast bottom cell'
+)
+
+ax_ts.plot(
+    time, hyp_area_SSC_ts, linestyle='--', label='SalishSeaCast bottom 14.6%'
+)
+
+ax_ts.set_ylabel('Hypoxic area (km²)')
+ax_ts.set_title('Daily hypoxic area (DO ≤ 2 mg/L)')
+ax_ts.legend(loc='upper right', ncol=3)
+ax_ts.grid(True, alpha=0.3)
+
+ax_ts.xaxis.set_major_locator(mdates.MonthLocator())
+ax_ts.xaxis.set_major_formatter(mdates.DateFormatter('%b'))
+ax_ts.set_xlim(time[0], time[-1])
+
+# Animated vertical date marker
+time_marker = ax_ts.axvline(
+    time[0],
+    color='black',
+    linestyle='-',
+    linewidth=2
+)
+
+# Moving date label
+date_label = ax_ts.text(
+    0.01, 0.90, '',
+    transform=ax_ts.transAxes,
+    ha='left',
+    va='top'
+)
+
+# ------------------------------------------------------------
+# Common colorbar
+# ------------------------------------------------------------
+
+cbar = fig.colorbar(
+    pcm2,
+    cax=cax
+)
+
+cbar.set_label('DO (mg/L)')
+
+# Keep latitude labels only on the leftmost map
+for ax in axes[1:]:
+    ax.set_ylabel('')
+    ax.tick_params(axis='y', labelleft=False)
+
+# ============================================================
+# Animation function
+# ============================================================
+
+def update(frame):
+
+    # Update SalishSeaCast bottom 14.6%
+    pcm1.set_array(
+        np.ma.masked_invalid(DO_SSC_plot[frame, :, :]).ravel()
+    )
+
+    # Update SalishSeaCast bottom cell
+    pcm2.set_array(
+        np.ma.masked_invalid(DO_SSC_bot_plot[frame, :, :]).ravel()
+    )
+    
+    # Move the time-series marker to the current animation date
+    current_time = time[frame]
+
+    time_marker.set_xdata([current_time, current_time])
+    date_label.set_text(current_time.strftime('%Y-%m-%d'))
+
+    return pcm1, pcm2, time_marker, date_label
+
+
+# ============================================================
+# Create animation
+# ============================================================
+
+print('Creating SalishSeaCast animation...')
+
+ani = FuncAnimation(
+    fig,
+    update,
+    frames=len(time),
+    interval=150,      # milliseconds between frames
+    blit=False
+)
+
+ani.save(
+    out_dir / 'daily_DO_botcell_vs_bot146_SalishSeaCast.mp4',
     writer='ffmpeg',
     fps=6,
     dpi=200
