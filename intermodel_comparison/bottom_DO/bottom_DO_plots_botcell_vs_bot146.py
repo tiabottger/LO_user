@@ -950,7 +950,7 @@ fig = plt.figure(figsize=(22, 10))
 
 gs = fig.add_gridspec(
     2, 3,
-    width_ratios=[1, 1, 1, 0.045],
+    width_ratios=[1, 1, 0.045],
     height_ratios=[1, 3],
     hspace=0.25,
     wspace=0.05
