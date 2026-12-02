@@ -1195,6 +1195,12 @@ mean_DO_SSM_on_LO = (
 mean_DO_diff_LO_SSC = mean_DO_LO - mean_DO_SSC_on_LO
 mean_DO_diff_LO_SSM = mean_DO_LO - mean_DO_SSM_on_LO
 
+mean_DO_diff_LO_SSC = np.where(
+    mask_ps == 1,
+    mean_DO_diff_LO_SSC,
+    np.nan
+)
+
 # ============================================================
 # COLORMAPS
 # ============================================================
