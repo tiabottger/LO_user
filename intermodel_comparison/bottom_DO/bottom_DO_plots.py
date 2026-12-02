@@ -8,6 +8,7 @@ region "pugetsoundDO". It uses the file created by get_bottom_DO_nc.py.
 
 # import things
 import numpy as np
+from shapely import Point
 import xarray as xr
 import pandas as pd
 import matplotlib.dates as mdates
@@ -17,6 +18,7 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap
 from scipy.spatial import cKDTree
 from pyproj import Transformer
+from LO_user.intermodel_comparison.bottom_DO.bottom_bathymetry_plots import SSM_footprint_prepared
 from lo_tools import Lfun
 from lo_tools import plotting_functions as pfun
 import cmocean
@@ -1203,6 +1205,22 @@ pcm = ax.pcolormesh(
     vmax=diff_max
 )
 
+depth_LO = ds_LO['depth_bot'].values
+depth_SSC = ds_SSC['depth_bot'].values
+
+depth_SSC_on_LO = (
+    depth_SSC.ravel()[nearest_flat_index]
+    .reshape(depth_LO.shape)
+)
+
+
+# LO wet cells where mapped SSC bathymetry is missing
+missing_SSC = (
+    np.isfinite(depth_LO) &
+    ~np.isfinite(depth_SSC_on_LO) &
+    (mask_ps == 1)
+)
+
 # Overlay cross-hatching where LO cells are absent from SSC
 ax.contourf(
     lon_LO,
@@ -1281,6 +1299,24 @@ plt.colorbar(
     pcm,
     ax=ax,
     label='LO - SSM mean DO difference (mg/L)'
+)
+
+depth_LO = ds_LO['depth_bot'].values
+
+inside_SSM = np.array([
+    SSM_footprint_prepared.covers(
+        Point(lon, lat)
+    )
+    for lon, lat in lo_points
+])
+
+inside_SSM = inside_SSM.reshape(depth_LO.shape)
+
+# LO wet cells absent from SSM
+missing_SSM = (
+    (mask_ps == 1) &
+    np.isfinite(depth_LO) &
+    ~inside_SSM
 )
 
 # Overlay cross-hatching where LO cells are absent from SSM
