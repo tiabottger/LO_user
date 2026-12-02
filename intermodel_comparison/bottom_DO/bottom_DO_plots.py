@@ -1201,6 +1201,12 @@ mean_DO_diff_LO_SSC = np.where(
     np.nan
 )
 
+mean_DO_diff_LO_SSM = np.where(
+    mask_ps == 1,
+    mean_DO_diff_LO_SSM,
+    np.nan
+)
+
 # ============================================================
 # COLORMAPS
 # ============================================================
@@ -1330,11 +1336,13 @@ pcm = ax.pcolormesh(
     vmax=diff_max
 )
 
-plt.colorbar(
+cbar = fig.colorbar(
     pcm,
     ax=ax,
-    label='LO - SSM mean DO difference (mg/L)'
+    shrink=0.85,
+    pad=0.02
 )
+cbar.set_label('LO - SSM mean DO difference (mg/L)')
 
 depth_LO = ds_LO['depth_bot'].values
 

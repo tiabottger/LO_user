@@ -651,11 +651,13 @@ pcm = ax.pcolormesh(
     vmax=diff_max
 )
 
-plt.colorbar(
+cbar = fig.colorbar(
     pcm,
     ax=ax,
-    label='LO - SSM bottom depth (m)'
+    shrink=0.85,
+    pad=0.02
 )
+cbar.set_label('LO - SSM bottom depth (m)')
 
 # Overlay cross-hatching where LO cells are absent from SSM
 ax.contourf(
