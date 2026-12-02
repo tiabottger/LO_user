@@ -1133,10 +1133,12 @@ ssm_points = np.column_stack((
     lat_SSM
 ))
 
+depth_SSM = ds_SSM['depth_bot'].values
+
 valid_ssm = (
     np.isfinite(lon_SSM) &
     np.isfinite(lat_SSM) &
-    np.isfinite(DO_elem)
+    np.isfinite(depth_SSM)
 )
 
 tree_SSM = cKDTree(ssm_points[valid_ssm])
