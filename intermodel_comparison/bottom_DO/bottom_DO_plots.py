@@ -1159,11 +1159,12 @@ SSM_footprint = unary_union(SSM_polygons)
 # Prepare geometry for efficient point-in-polygon testing
 SSM_footprint_prepared = prep(SSM_footprint)
 
-# Identify SSM nodes with valid coordinates and DO
+depth_SSM = ds_SSM['depth_bot'].values
+
 valid_nodes = (
     np.isfinite(lon_SSM) &
     np.isfinite(lat_SSM) &
-    np.isfinite(mean_DO_SSM)
+    np.isfinite(depth_SSM)
 )
 
 # Keep only triangles where all three nodes are valid
