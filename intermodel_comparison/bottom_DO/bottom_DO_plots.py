@@ -1159,38 +1159,55 @@ SSM_footprint = unary_union(SSM_polygons)
 # Prepare geometry for efficient point-in-polygon testing
 SSM_footprint_prepared = prep(SSM_footprint)
 
-ssm_points = np.column_stack((
-    lon_SSM,
-    lat_SSM
-))
-
-depth_SSM = ds_SSM['depth_bot'].values
-
-valid_ssm = (
+# Identify SSM nodes with valid coordinates and DO
+valid_nodes = (
     np.isfinite(lon_SSM) &
     np.isfinite(lat_SSM) &
-    np.isfinite(depth_SSM)
+    np.isfinite(mean_DO_SSM)
 )
 
-tree_SSM = cKDTree(ssm_points[valid_ssm])
-
-lo_points = np.column_stack((
-    lon_LO.ravel(),
-    lat_LO.ravel()
-))
-
-# Find nearest SSM cell for every LO cell
-distance_to_SSM, nearest_index_ssm = tree_SSM.query(lo_points)
-
-valid_flat_indices_ssm = np.flatnonzero(valid_ssm)
-nearest_flat_index_ssm = valid_flat_indices_ssm[nearest_index_ssm]
-
-# Map SSM DO onto LO grid
-mean_DO_SSM_on_LO = (
-    mean_DO_SSM[nearest_flat_index_ssm]
-    .reshape(mean_DO_LO.shape)
+# Keep only triangles where all three nodes are valid
+valid_triangles = np.all(
+    valid_nodes[triangles],
+    axis=1
 )
 
+triangles_valid = triangles[valid_triangles]
+
+# Convert original node indices to indices in filtered node arrays
+valid_node_indices = np.flatnonzero(valid_nodes)
+
+old_to_new = np.full(len(lon_SSM), -1, dtype=int)
+old_to_new[valid_node_indices] = np.arange(
+    len(valid_node_indices)
+)
+
+triangles_new = old_to_new[triangles_valid]
+
+# Construct triangular mesh
+triang = mtri.Triangulation(
+    lon_SSM[valid_nodes],
+    lat_SSM[valid_nodes],
+    triangles=triangles_new
+)
+
+# Interpolator
+interpolator = mtri.LinearTriInterpolator(
+    triang,
+    mean_DO_SSM[valid_nodes]
+)
+
+# Interpolate onto LO grid
+mean_DO_SSM_on_LO = interpolator(
+    lon_LO,
+    lat_LO
+)
+
+# Convert masked values to NaN
+mean_DO_SSM_on_LO = np.ma.filled(
+    mean_DO_SSM_on_LO,
+    np.nan
+)
 
 mean_DO_diff_LO_SSC = mean_DO_LO - mean_DO_SSC_on_LO
 mean_DO_diff_LO_SSM = mean_DO_LO - mean_DO_SSM_on_LO
@@ -1342,6 +1359,7 @@ cbar = fig.colorbar(
     shrink=0.85,
     pad=0.02
 )
+
 cbar.set_label('LO - SSM mean DO difference (mg/L)')
 
 depth_LO = ds_LO['depth_bot'].values
