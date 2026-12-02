@@ -18,7 +18,12 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap
 from scipy.spatial import cKDTree
 from pyproj import Transformer
-from LO_user.intermodel_comparison.bottom_DO.bottom_bathymetry_plots import SSM_footprint_prepared
+
+from shapely.geometry import Polygon, Point
+from shapely.ops import unary_union
+from shapely.prepared import prep
+
+
 from lo_tools import Lfun
 from lo_tools import plotting_functions as pfun
 import cmocean
@@ -1129,6 +1134,30 @@ mean_DO_SSC_on_LO = (
 # ============================================================
 # MAP SSM DO ONTO LIVE OCEAN GRID
 # ============================================================
+
+# Construct triangular polygons separately
+SSM_polygons = []
+
+for nodes in triangles:
+
+    triangle_lon = lon_SSM[nodes]
+    triangle_lat = lat_SSM[nodes]
+
+    if (
+        np.all(np.isfinite(triangle_lon)) and
+        np.all(np.isfinite(triangle_lat))
+    ):
+        SSM_polygons.append(
+            Polygon(zip(triangle_lon, triangle_lat))
+        )
+
+# Combine triangles into one mesh footprint
+
+# Combine triangles into one mesh footprint
+SSM_footprint = unary_union(SSM_polygons)
+
+# Prepare geometry for efficient point-in-polygon testing
+SSM_footprint_prepared = prep(SSM_footprint)
 
 ssm_points = np.column_stack((
     lon_SSM,
