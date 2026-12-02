@@ -1152,62 +1152,56 @@ for nodes in triangles:
         )
 
 # Combine triangles into one mesh footprint
-
-# Combine triangles into one mesh footprint
 SSM_footprint = unary_union(SSM_polygons)
 
 # Prepare geometry for efficient point-in-polygon testing
 SSM_footprint_prepared = prep(SSM_footprint)
 
-depth_SSM = ds_SSM['depth_bot'].values
-
-valid_nodes = (
-    np.isfinite(lon_SSM) &
-    np.isfinite(lat_SSM) &
-    np.isfinite(depth_SSM)
-)
-
-# Keep only triangles where all three nodes are valid
-valid_triangles = np.all(
-    valid_nodes[triangles],
-    axis=1
-)
-
-triangles_valid = triangles[valid_triangles]
-
-# Convert original node indices to indices in filtered node arrays
-valid_node_indices = np.flatnonzero(valid_nodes)
-
-old_to_new = np.full(len(lon_SSM), -1, dtype=int)
-old_to_new[valid_node_indices] = np.arange(
-    len(valid_node_indices)
-)
-
-triangles_new = old_to_new[triangles_valid]
-
-# Construct triangular mesh
+# Construct triangular mesh using SSM nodes and connectivity
 triang = mtri.Triangulation(
-    lon_SSM[valid_nodes],
-    lat_SSM[valid_nodes],
-    triangles=triangles_new
+    lon_SSM,
+    lat_SSM,
+    triangles=triangles
 )
 
-# Interpolator
-interpolator = mtri.LinearTriInterpolator(
-    triang,
-    mean_DO_SSM[valid_nodes]
+# LO grid points
+lo_points = np.column_stack((
+    lon_LO.ravel(),
+    lat_LO.ravel()
+))
+
+# Find which SSM triangle contains each LO point
+finder = triang.get_trifinder()
+
+triangle_index = finder(
+    lo_points[:, 0],
+    lo_points[:, 1]
 )
 
-# Interpolate onto LO grid
-mean_DO_SSM_on_LO = interpolator(
-    lon_LO,
-    lat_LO
-)
-
-# Convert masked values to NaN
-mean_DO_SSM_on_LO = np.ma.filled(
-    mean_DO_SSM_on_LO,
+# Initialize mapped DO with NaNs
+mean_DO_SSM_on_LO = np.full(
+    len(lo_points),
     np.nan
+)
+
+# Valid points inside SSM triangles with valid element DO
+valid = (
+    (triangle_index >= 0) &
+    np.isfinite(
+        mean_DO_SSM[
+            np.maximum(triangle_index, 0)
+        ]
+    )
+)
+
+# Assign corresponding element DO
+mean_DO_SSM_on_LO[valid] = (
+    mean_DO_SSM[triangle_index[valid]]
+)
+
+# Reshape to LO grid
+mean_DO_SSM_on_LO = mean_DO_SSM_on_LO.reshape(
+    mean_DO_LO.shape
 )
 
 mean_DO_diff_LO_SSC = mean_DO_LO - mean_DO_SSC_on_LO
