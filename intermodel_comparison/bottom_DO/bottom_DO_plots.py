@@ -14,7 +14,7 @@ import matplotlib.dates as mdates
 import matplotlib.tri as mtri
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
-from matplotlib.colors import FuncNorm, ListedColormap
+from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap
 from scipy.spatial import cKDTree
 from pyproj import Transformer
 from lo_tools import Lfun
@@ -1087,6 +1087,228 @@ plt.savefig(
 
 plt.show()
 
+# ============================================================
+# Average DO concentration in bottom 14.6% difference
+# ============================================================
+
+# ============================================================
+# MAP SSC DO ONTO LIVE OCEAN GRID
+# ============================================================
+
+ssc_points = np.column_stack((
+    lon_SSC.ravel(),
+    lat_SSC.ravel()
+))
+
+valid_ssc = (
+    np.isfinite(ssc_points[:, 0]) &
+    np.isfinite(ssc_points[:, 1])
+)
+
+tree_SSC = cKDTree(ssc_points[valid_ssc])
+
+lo_points = np.column_stack((
+    lon_LO.ravel(),
+    lat_LO.ravel()
+))
+
+# Find nearest SSC cell for every LO cell
+distance_to_SSC, nearest_index = tree_SSC.query(lo_points)
+
+valid_flat_indices = np.flatnonzero(valid_ssc)
+nearest_flat_index = valid_flat_indices[nearest_index]
+
+# Map SSC DO onto LO grid
+mean_DO_SSC_on_LO = (
+    mean_DO_SSC.ravel()[nearest_flat_index]
+    .reshape(mean_DO_LO.shape)
+)
+
+# ============================================================
+# MAP SSM DO ONTO LIVE OCEAN GRID
+# ============================================================
+
+ssm_points = np.column_stack((
+    lon_SSM,
+    lat_SSM
+))
+
+valid_ssm = (
+    np.isfinite(lon_SSM) &
+    np.isfinite(lat_SSM) &
+    np.isfinite(DO_elem)
+)
+
+tree_SSM = cKDTree(ssm_points[valid_ssm])
+
+lo_points = np.column_stack((
+    lon_LO.ravel(),
+    lat_LO.ravel()
+))
+
+# Find nearest SSM cell for every LO cell
+distance_to_SSM, nearest_index_ssm = tree_SSM.query(lo_points)
+
+valid_flat_indices_ssm = np.flatnonzero(valid_ssm)
+nearest_flat_index_ssm = valid_flat_indices_ssm[nearest_index_ssm]
+
+# Map SSM DO onto LO grid
+mean_DO_SSM_on_LO = (
+    mean_DO_SSM[nearest_flat_index_ssm]
+    .reshape(mean_DO_LO.shape)
+)
+
+
+mean_DO_diff_LO_SSC = mean_DO_LO - mean_DO_SSC_on_LO
+mean_DO_diff_LO_SSM = mean_DO_LO - mean_DO_SSM_on_LO
+
+# ============================================================
+# COLORMAPS
+# ============================================================
+
+# Diverging colormaps
+cmap_SSC_LO = LinearSegmentedColormap.from_list(
+    'SSC_LO',
+    ["#004A75", 'white', "#982900"]
+)
+
+cmap_SSM_LO = LinearSegmentedColormap.from_list(
+    'SSM_LO',
+    ["#00664B", 'white', "#982900"]
+)
+    
+# ============================================================
+# PLOT DO DIFFERENCE
+# ============================================================
+    
+# LO - SSC
+fig, ax = plt.subplots(
+    figsize=(8, 7),
+    constrained_layout=True
+)
+
+# Use a symmetric color scale around zero
+diff_max = np.nanmax(np.abs(mean_DO_diff_LO_SSC))
+
+pcm = ax.pcolormesh(
+    lon_LO,
+    lat_LO,
+    mean_DO_diff_LO_SSC,
+    shading='auto',
+    #cmap='RdBu_r',
+    cmap=cmap_SSC_LO,
+    vmin=-diff_max,
+    vmax=diff_max
+)
+
+# Overlay cross-hatching where LO cells are absent from SSC
+ax.contourf(
+    lon_LO,
+    lat_LO,
+    missing_SSC.astype(int),
+    levels=[0.5, 1.5],
+    colors='none',
+    hatches=['////']
+)
+
+ax.set_title('LiveOcean − SalishSeaCast Mean DO Difference (Bottom 14.6%)')
+ax.set_xlabel('Longitude')
+ax.set_ylabel('Latitude')
+
+# ------------------------------------------------------------
+# Colorbar
+# ------------------------------------------------------------
+
+cbar = fig.colorbar(
+    pcm,
+    ax=ax,
+    shrink=0.85,
+    pad=0.02
+)
+
+cbar.set_label('LO - SSC mean DO difference (mg/L)')
+
+# ------------------------------------------------------------
+# MAP EXTENT — PUGET SOUND ONLY
+# ------------------------------------------------------------
+
+ps_lon = mask_lon[mask_ps == 1]
+ps_lat = mask_lat[mask_ps == 1]
+
+lon_min = np.nanmin(ps_lon)
+lon_max = np.nanmax(ps_lon)
+lat_min = np.nanmin(ps_lat)
+lat_max = np.nanmax(ps_lat)
+
+lon_pad = 0.02
+lat_pad = 0.02
+
+ax.set_xlim(
+    lon_min - lon_pad,
+    lon_max + lon_pad
+)
+
+ax.set_ylim(
+    lat_min - lat_pad,
+    lat_max + lat_pad
+)
+
+plt.savefig(
+    'mean_DO_difference_LO_minus_SSC.png',
+    dpi=300,
+    bbox_inches='tight'
+)
+
+# LO - SSM
+fig, ax = plt.subplots(
+    figsize=(8, 7),
+    constrained_layout=True
+)
+
+pcm = ax.pcolormesh(
+    lon_LO,
+    lat_LO,
+    mean_DO_diff_LO_SSM,
+    cmap=cmap_SSM_LO,
+    shading='auto',
+    vmin=-diff_max,
+    vmax=diff_max
+)
+
+plt.colorbar(
+    pcm,
+    ax=ax,
+    label='LO - SSM mean DO difference (mg/L)'
+)
+
+# Overlay cross-hatching where LO cells are absent from SSM
+ax.contourf(
+    lon_LO,
+    lat_LO,
+    missing_SSM.astype(int),
+    levels=[0.5, 1.5],
+    colors='none',
+    hatches=['////']
+)
+
+ax.set_title('LiveOcean − Salish Sea Model Mean DO Difference (Bottom 14.6%)')
+ax.set_xlabel('Longitude')
+ax.set_ylabel('Latitude')
+
+ax.set_xlim(
+    lon_min - lon_pad,
+    lon_max + lon_pad
+)
+
+ax.set_ylim(
+    lat_min - lat_pad,
+    lat_max + lat_pad
+)
+
+plt.savefig(
+    'mean_DO_difference_LO_minus_SSM.png',
+    dpi=300,
+    bbox_inches='tight')
 
 # ============================================================
 # Daily DO concentration in bottom 14.6% animation
