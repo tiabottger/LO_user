@@ -1111,3 +1111,136 @@ plt.savefig(
 )
 
 print('Figure saved to:', Path('bathymetry_crosssection_map.png').resolve())
+
+# ============================================================
+# HISTOGRAM: BATHYMETRY DISTRIBUTION
+# ALL PUGET SOUND GRID CELLS
+# ============================================================
+
+# ------------------------------------------------------------
+# Extract valid bathymetry values for each model
+# ------------------------------------------------------------
+
+# LiveOcean: wet Puget Sound rho cells
+depth_hist_LO = depth_LO_plot[
+    (mask_ps == 1) &
+    (mask_rho == 1) &
+    np.isfinite(depth_LO_plot)
+]
+
+# SalishSeaCast: finite Puget Sound cells
+depth_hist_SSC = depth_SSC_plot[
+    np.isfinite(depth_SSC_plot)
+]
+
+# SSM: Puget Sound triangular elements
+depth_hist_SSM = depth_SSM_plot[
+    np.isfinite(depth_SSM_plot)
+]
+
+# ------------------------------------------------------------
+# Print statistics
+# ------------------------------------------------------------
+
+print('\nBATHYMETRY DISTRIBUTION STATISTICS')
+
+for name, values in [
+    ('LiveOcean', depth_hist_LO),
+    ('SalishSeaCast', depth_hist_SSC),
+    ('SSM', depth_hist_SSM)
+]:
+
+    print(f'\n{name}')
+    print('Number of cells/elements:', len(values))
+    print('Mean depth:', np.mean(values))
+    print('Median depth:', np.median(values))
+    print('Minimum depth:', np.min(values))
+    print('Maximum depth:', np.max(values))
+
+# ------------------------------------------------------------
+# COMMON HISTOGRAM BINS
+# ------------------------------------------------------------
+
+bin_width = 5  # meters
+
+depth_max_hist = np.ceil(
+    max(
+        np.max(depth_hist_LO),
+        np.max(depth_hist_SSC),
+        np.max(depth_hist_SSM)
+    ) / bin_width
+) * bin_width
+
+depth_bins = np.arange(
+    0,
+    depth_max_hist + bin_width,
+    bin_width
+)
+
+# ------------------------------------------------------------
+# PLOT OVERLAID HISTOGRAMS
+# ------------------------------------------------------------
+
+fig, ax = plt.subplots(figsize=(9, 6))
+
+ax.hist(
+    depth_hist_LO,
+    bins=depth_bins,
+    color='#D55E00',
+    alpha=0.45,
+    edgecolor='#D55E00',
+    linewidth=0.8,
+    label=f'LiveOcean (n={len(depth_hist_LO):,})',
+    density = True
+)
+
+ax.hist(
+    depth_hist_SSC,
+    bins=depth_bins,
+    color='#0072B2',
+    alpha=0.45,
+    edgecolor='#0072B2',
+    linewidth=0.8,
+    label=f'SalishSeaCast (n={len(depth_hist_SSC):,})',
+    density = True
+)
+
+ax.hist(
+    depth_hist_SSM,
+    bins=depth_bins,
+    color='#009E73',
+    alpha=0.45,
+    edgecolor='#009E73',
+    linewidth=0.8,
+    label=f'SSM (n={len(depth_hist_SSM):,})',
+    density= True
+)
+
+ax.set_xlabel('Model Bathymetric Depth (m)')
+ax.set_ylabel('Probability Density')
+
+ax.set_title(
+    'Puget Sound Bathymetry Distribution'
+)
+
+ax.legend()
+
+ax.grid(
+    axis='y',
+    alpha=0.25
+)
+
+plt.tight_layout()
+
+plt.savefig(
+    'bathymetry_depth_distribution_histogram.png',
+    dpi=300,
+    bbox_inches='tight'
+)
+
+plt.show()
+
+print(
+    'Figure saved to:',
+    Path('bathymetry_depth_distribution_histogram.png').resolve()
+)
