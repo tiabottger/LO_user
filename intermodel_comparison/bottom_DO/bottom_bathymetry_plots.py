@@ -1186,6 +1186,7 @@ fig, ax = plt.subplots(figsize=(9, 6))
 ax.hist(
     depth_hist_LO,
     bins=depth_bins,
+    orientation='horizontal',
     color='#D55E00',
     alpha=0.45,
     edgecolor='#D55E00',
@@ -1197,6 +1198,7 @@ ax.hist(
 ax.hist(
     depth_hist_SSC,
     bins=depth_bins,
+    orientation='horizontal',
     color='#0072B2',
     alpha=0.45,
     edgecolor='#0072B2',
@@ -1208,6 +1210,7 @@ ax.hist(
 ax.hist(
     depth_hist_SSM,
     bins=depth_bins,
+    orientation='horizontal',
     color='#009E73',
     alpha=0.45,
     edgecolor='#009E73',
@@ -1216,12 +1219,16 @@ ax.hist(
     density= True
 )
 
-ax.set_xlabel('Model Bathymetric Depth (m)')
-ax.set_ylabel('Probability Density')
+ax.set_ylabel('Model Bathymetric Depth (m)')
+ax.set_xlabel('Probability Density')
 
 ax.set_title(
     'Puget Sound Bathymetry Distribution'
 )
+
+# Shallow at top, deep at bottom
+ax.invert_yaxis()
+ax.set_ylim(depth_max_hist, 0)
 
 ax.legend()
 
