@@ -66,6 +66,53 @@ data = pd.read_pickle(
 
 obs = data['obs'].copy()
 
+# CTD Profile data from Ecology SSM output matching
+profiles = pd.read_excel('SSM_Opt2_Year_2014_Exist_Model_Obs_Paired.xlsx')
+profiles['Nodes'] = pd.to_numeric(
+    profiles['Nodes'],
+    errors='coerce'
+)
+
+ds_SSM= xr.open_dataset(
+    Ldir['LOo'] / 'intermodel_comparison' / 'bottom_DO' / 'SSM_2014_pugetsound_bottom_DO_info.nc'
+)
+lon_SSM = ds_SSM['lon'].values
+lat_SSM = ds_SSM['lat'].values
+
+print('Number of SSM nodes:', len(ds_SSM['lon']))
+print('Minimum observation node:', profiles['Nodes'].min())
+print('Maximum observation node:', profiles['Nodes'].max())
+
+print('First 10 observation nodes:')
+print(profiles['Nodes'].head(10).values)
+
+nodes = profiles['Nodes'].dropna().astype(int)
+
+n_nodes = len(ds_SSM['lon'])
+
+print('One-based indexing valid:',
+      nodes.between(1, n_nodes).all())
+
+print('Zero-based indexing valid:',
+      nodes.between(0, n_nodes - 1).all())
+
+# ============================================================
+# MATCH NODES
+# ============================================================
+
+# Create node lookup
+SSM_node_lookup = pd.DataFrame({
+    'SSM_index': np.arange(len(lon_SSM)),
+    'SSM_lon': lon_SSM,
+    'SSM_lat': lat_SSM
+})
+
+profiles = profiles.merge(
+    SSM_node_lookup,
+    on='SSM_index',
+    how='left'
+)
+
 # ============================================================
 # Apply Puget Sound basin mask
 # ============================================================
