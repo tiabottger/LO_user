@@ -75,6 +75,26 @@ lat_LO = grid_ds['lat_rho'].values
 mask_rho = grid_ds['mask_rho'].values
 
 # ============================================================
+# LOAD NOAA DEM
+# ============================================================
+
+# NOAA bathymetry
+noaa_file = Ldir['LOu'] / 'intermodel_comparison'/ 'puget_sound_p290_30m_DEM_NOAA.nc'
+
+ds_NOAA = xr.open_dataset(noaa_file)
+
+print(ds_NOAA)
+print('\nVariables:')
+for var in ds_NOAA.data_vars:
+    print(f'\n{var}:')
+    print(ds_NOAA[var])
+    print('Attributes:', ds_NOAA[var].attrs)
+
+print('\nCoordinates:')
+for coord in ds_NOAA.coords:
+    print(coord, ds_NOAA[coord].attrs)
+
+# ============================================================
 # GET CELL AREA FROM ORIGINAL LIVE OCEAN BOX FILE
 # ============================================================
 
