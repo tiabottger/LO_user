@@ -83,6 +83,20 @@ noaa_file = Ldir['LOu'] / 'intermodel_comparison'/ 'puget_sound_p290_30m_DEM_NOA
 
 ds_NOAA = xr.open_dataset(noaa_file)
 
+elev = ds_NOAA['Band1']
+
+print('Band1 attributes:', elev.attrs)
+print('Band1 encoding:', elev.encoding)
+
+print('Minimum:', float(elev.min(skipna=True)))
+print('Maximum:', float(elev.max(skipna=True)))
+print('Percentiles:')
+print(elev.quantile([0, 0.01, 0.5, 0.99, 1]).values)
+
+print('\nCoordinate ranges:')
+print('x:', ds_NOAA.x.values[0], ds_NOAA.x.values[-1])
+print('y:', ds_NOAA.y.values[0], ds_NOAA.y.values[-1])
+
 print(ds_NOAA)
 print('\nVariables:')
 for var in ds_NOAA.data_vars:
