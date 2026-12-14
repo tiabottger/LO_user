@@ -18,7 +18,7 @@ import matplotlib.tri as mtri
 from scipy.spatial import cKDTree
 from lo_tools import Lfun
 from lo_tools import plotting_functions as pfun
-
+from pyproj import Transformer
 from shapely.geometry import Polygon, Point
 from shapely.ops import unary_union
 from shapely.prepared import prep
@@ -83,30 +83,15 @@ noaa_file = Ldir['LOu'] / 'intermodel_comparison'/ 'puget_sound_p290_30m_DEM_NOA
 
 ds_NOAA = xr.open_dataset(noaa_file)
 
-elev = ds_NOAA['Band1']
+# Extract NOAA elevation
+elev_NOAA = ds_NOAA['Band1'].values.copy()
 
-print('Band1 attributes:', elev.attrs)
-print('Band1 encoding:', elev.encoding)
+# Mask NoData
+fill_value = ds_NOAA['Band1'].encoding['_FillValue']
+elev_NOAA[elev_NOAA == fill_value] = np.nan
 
-print('Minimum:', float(elev.min(skipna=True)))
-print('Maximum:', float(elev.max(skipna=True)))
-print('Percentiles:')
-print(elev.quantile([0, 0.01, 0.5, 0.99, 1]).values)
-
-print('\nCoordinate ranges:')
-print('x:', ds_NOAA.x.values[0], ds_NOAA.x.values[-1])
-print('y:', ds_NOAA.y.values[0], ds_NOAA.y.values[-1])
-
-print(ds_NOAA)
-print('\nVariables:')
-for var in ds_NOAA.data_vars:
-    print(f'\n{var}:')
-    print(ds_NOAA[var])
-    print('Attributes:', ds_NOAA[var].attrs)
-
-print('\nCoordinates:')
-for coord in ds_NOAA.coords:
-    print(coord, ds_NOAA[coord].attrs)
+# Convert elevation to positive-down depth
+depth_NOAA = -elev_NOAA
 
 # ============================================================
 # GET CELL AREA FROM ORIGINAL LIVE OCEAN BOX FILE
@@ -321,6 +306,12 @@ print("SalishSeaCast depth range:", np.nanmin(depth_SSC_plot),
 
 print("Salish Sea Model depth range:", np.nanmin(depth_SSM_plot),
       np.nanmax(depth_SSM_plot))
+
+print(
+    f'NOAA depth range: '
+    f'{np.nanmin(depth_NOAA):.2f} to '
+    f'{np.nanmax(depth_NOAA):.2f} m'
+)
 
 # ============================================================
 # PLOT BATHYMETRY
@@ -968,6 +959,121 @@ plt.show()
 print('Figure saved to:', Path('thick_bot146_difference_LO_minus_SSM.png').resolve())
 
 # ============================================================
+# TRANSFORM MODEL COORDINATES TO NOAA PROJECTION
+# ============================================================
+
+transformer = Transformer.from_crs(
+    'EPSG:4326',
+    'EPSG:26910',
+    always_xy=True
+)
+
+# LiveOcean coordinates
+X_LO, Y_LO = transformer.transform(lon_LO, lat_LO)
+
+# SSC coordinates
+X_SSC, Y_SSC = transformer.transform(lon_SSC, lat_SSC)
+
+# SSM coordinates
+X_SSM, Y_SSM = transformer.transform(lon_SSM, lat_SSM)
+
+x_NOAA = ds_NOAA['x'].values
+y_NOAA = ds_NOAA['y'].values
+
+# ============================================================
+# PLOT NOAA BATHYMETRY AND MODEL CONTOURS
+# ============================================================
+
+fig, ax = plt.subplots(figsize=(11, 10))
+
+# NOAA bathymetry background
+pcm = ax.pcolormesh(
+    x_NOAA,
+    y_NOAA,
+    depth_NOAA,
+    shading='auto',
+    cmap=cmocean.cm.deep,
+    vmin=-5,
+    vmax=250,
+    rasterized=True
+)
+
+# LiveOcean contours
+cs_LO = ax.contour(
+    X_LO,
+    Y_LO,
+    depth_LO_plot,
+    levels=[20, 50, 100, 150, 200],
+    colors='#D55E00',
+    linewidths=1.2
+)
+
+# SSC contours
+cs_SSC = ax.contour(
+    X_SSC,
+    Y_SSC,
+    depth_SSC_plot,
+    levels=[20, 50, 100, 150, 200],
+    colors='#0072B2',
+    linewidths=1.2,
+    linestyles='dashed'
+)
+
+# SSM contours
+cs_SSM = ax.tricontour(
+    X_SSM,
+    Y_SSM,
+    depth_SSM,
+    levels=[20, 50, 100, 150, 200],
+    colors='#009E73',
+    linewidths=1.2
+)
+
+# ------------------------------------------------------------
+# Colorbar and Labels
+# ------------------------------------------------------------
+
+cbar = fig.colorbar(
+    pcm,
+    ax=ax,
+    shrink=0.8,
+    pad=0.02
+)
+
+cbar.set_label(
+    'NOAA Bathymetric Depth (m; positive downward)'
+)
+
+ax.set_xlabel('Easting (m)')
+ax.set_ylabel('Northing (m)')
+
+ax.set_title(
+    'Puget Sound Bathymetry: NOAA DEM and Model Contours'
+)
+
+ax.set_aspect('equal', adjustable='box')
+
+ax.legend(
+    handles=[
+        plt.Line2D([0], [0], color='#D55E00', label='LiveOcean'),
+        plt.Line2D([0], [0], color='#0072B2',
+                   linestyle='--', label='SalishSeaCast'),
+        plt.Line2D([0], [0], color='#009E73', label='SalishSeaModel')
+    ],
+    loc='lower right'
+)
+
+plt.tight_layout()
+
+plt.savefig(
+    'bathymetry_NOAA_contours_comparison.png',
+    dpi=300,
+    bbox_inches='tight'
+)
+
+print('Figure saved to:', Path('bathymetry_NOAA_contours_comparison.png').resolve())
+
+# ============================================================
 # EAST-WEST BATHYMETRY CROSS SECTION: MAIN BASIN
 # ============================================================
 
@@ -984,7 +1090,12 @@ lon_min = -122.55
 lon_max = -122.35
 
 transect_lon = np.linspace(lon_min, lon_max, 500)
+transect_lat_array = np.full_like(transect_lon, transect_lat)
 
+transect_points = np.column_stack((
+    transect_lon,
+    transect_lat_array
+))
 # ------------------------------------------------------------
 # EXTRACT LIVE OCEAN BATHYMETRY
 # ------------------------------------------------------------
@@ -1059,10 +1170,77 @@ _, idx_SSM = tree_SSM.query(
 depth_SSM_section = depth_SSM[ssm_wet][idx_SSM]
 
 # ------------------------------------------------------------
+# EXTRACT NOAA BATHYMETRY
+# ------------------------------------------------------------
+
+# NOAA DEM coordinates are NAD83 / UTM Zone 10N (EPSG:26910)
+
+# Transform transect coordinates into NOAA projection
+transformer = Transformer.from_crs(
+    'EPSG:4326',
+    'EPSG:26910',
+    always_xy=True
+)
+
+transect_x, transect_y = transformer.transform(
+    transect_lon,
+    transect_lat_array
+)
+
+transect_points_UTM = np.column_stack((
+    transect_x,
+    transect_y
+))
+
+# NOAA raster coordinates
+x_NOAA = ds_NOAA['x'].values
+y_NOAA = ds_NOAA['y'].values
+
+X_NOAA, Y_NOAA = np.meshgrid(
+    x_NOAA,
+    y_NOAA
+)
+
+# Extract elevation and mask fill values
+elev_NOAA = ds_NOAA['Band1'].values.copy()
+
+fill_value = ds_NOAA['Band1'].encoding['_FillValue']
+elev_NOAA[elev_NOAA == fill_value] = np.nan
+
+# Convert elevation to positive-down depth
+depth_NOAA = -elev_NOAA
+
+# Build NOAA nearest-neighbor tree using valid raster pixels
+noaa_valid = np.isfinite(depth_NOAA)
+
+noaa_points = np.column_stack((
+    X_NOAA[noaa_valid],
+    Y_NOAA[noaa_valid]
+))
+
+tree_NOAA = cKDTree(noaa_points)
+
+# Query nearest NOAA pixel for each transect location
+distance_NOAA, idx_NOAA = tree_NOAA.query(
+    transect_points_UTM
+)
+
+depth_NOAA_section = depth_NOAA[noaa_valid][idx_NOAA]
+
+# ------------------------------------------------------------
 # PLOT
 # ------------------------------------------------------------
 
 fig, ax = plt.subplots(figsize=(7, 4))
+
+ax.plot(
+    transect_lon,
+    depth_NOAA_section,
+    color='black',
+    linewidth=1,
+    label='NOAA DEM',
+    zorder=4
+)
 
 ax.plot(
     transect_lon,
