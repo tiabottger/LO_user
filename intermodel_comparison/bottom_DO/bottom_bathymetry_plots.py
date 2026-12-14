@@ -313,13 +313,50 @@ print(
     f'{np.nanmax(depth_NOAA):.2f} m'
 )
 
+# ------------------------------------------------------------
+# PREPARE NOAA BATHYMETRY
+# ------------------------------------------------------------
+
+# Extract elevation and mask missing values
+elev_NOAA = ds_NOAA['Band1'].values.copy()
+
+fill_value = ds_NOAA['Band1'].encoding['_FillValue']
+elev_NOAA[elev_NOAA == fill_value] = np.nan
+
+# Convert elevation to positive-down depth
+depth_NOAA = -elev_NOAA
+
+# Transform NOAA coordinates from UTM to longitude/latitude
+transformer = Transformer.from_crs(
+    'EPSG:26910',
+    'EPSG:4326',
+    always_xy=True
+)
+
+X_NOAA, Y_NOAA = np.meshgrid(
+    ds_NOAA['x'].values,
+    ds_NOAA['y'].values
+)
+
+lon_NOAA, lat_NOAA = transformer.transform(
+    X_NOAA,
+    Y_NOAA
+)
+
 # ============================================================
 # PLOT BATHYMETRY
 # ============================================================
 
+# without NOAA
+# fig, axes = plt.subplots(
+#     1, 3,
+#     figsize=(15, 6),
+#     constrained_layout=True
+# )
+
 fig, axes = plt.subplots(
-    1, 3,
-    figsize=(15, 6),
+    1, 4,
+    figsize=(20, 6),
     constrained_layout=True
 )
 
@@ -375,6 +412,25 @@ pcm3 = axes[2].tripcolor(
 axes[2].set_title('Salish Sea Model')
 axes[2].set_xlabel('Longitude')
 axes[2].set_ylabel('Latitude')
+
+# ------------------------------------------------------------
+# NOAA 30 m BATHYMETRY
+# ------------------------------------------------------------
+
+pcm4 = axes[3].pcolormesh(
+    lon_NOAA,
+    lat_NOAA,
+    depth_NOAA,
+    shading='auto',
+    cmap=cmocean.cm.deep,
+    vmin=depth_min,
+    vmax=depth_max,
+    rasterized=True
+)
+
+axes[3].set_title('NOAA 30 m Bathymetry')
+axes[3].set_xlabel('Longitude')
+axes[3].set_ylabel('Latitude')
 
 # ------------------------------------------------------------
 # Shared colorbar
@@ -957,121 +1013,6 @@ plt.savefig(
 plt.show()
 
 print('Figure saved to:', Path('thick_bot146_difference_LO_minus_SSM.png').resolve())
-
-# ============================================================
-# TRANSFORM MODEL COORDINATES TO NOAA PROJECTION
-# ============================================================
-
-transformer = Transformer.from_crs(
-    'EPSG:4326',
-    'EPSG:26910',
-    always_xy=True
-)
-
-# LiveOcean coordinates
-X_LO, Y_LO = transformer.transform(lon_LO, lat_LO)
-
-# SSC coordinates
-X_SSC, Y_SSC = transformer.transform(lon_SSC, lat_SSC)
-
-# SSM coordinates
-X_SSM, Y_SSM = transformer.transform(lon_SSM, lat_SSM)
-
-x_NOAA = ds_NOAA['x'].values
-y_NOAA = ds_NOAA['y'].values
-
-# ============================================================
-# PLOT NOAA BATHYMETRY AND MODEL CONTOURS
-# ============================================================
-
-fig, ax = plt.subplots(figsize=(11, 10))
-
-# NOAA bathymetry background
-pcm = ax.pcolormesh(
-    x_NOAA,
-    y_NOAA,
-    depth_NOAA,
-    shading='auto',
-    cmap=cmocean.cm.deep,
-    vmin=-5,
-    vmax=250,
-    rasterized=True
-)
-
-# LiveOcean contours
-cs_LO = ax.contour(
-    X_LO,
-    Y_LO,
-    depth_LO_plot,
-    levels=[20, 50, 100, 150, 200],
-    colors='#D55E00',
-    linewidths=1.2
-)
-
-# SSC contours
-cs_SSC = ax.contour(
-    X_SSC,
-    Y_SSC,
-    depth_SSC_plot,
-    levels=[20, 50, 100, 150, 200],
-    colors='#0072B2',
-    linewidths=1.2,
-    linestyles='dashed'
-)
-
-# SSM contours
-cs_SSM = ax.tricontour(
-    X_SSM,
-    Y_SSM,
-    depth_SSM,
-    levels=[20, 50, 100, 150, 200],
-    colors='#009E73',
-    linewidths=1.2
-)
-
-# ------------------------------------------------------------
-# Colorbar and Labels
-# ------------------------------------------------------------
-
-cbar = fig.colorbar(
-    pcm,
-    ax=ax,
-    shrink=0.8,
-    pad=0.02
-)
-
-cbar.set_label(
-    'NOAA Bathymetric Depth (m; positive downward)'
-)
-
-ax.set_xlabel('Easting (m)')
-ax.set_ylabel('Northing (m)')
-
-ax.set_title(
-    'Puget Sound Bathymetry: NOAA DEM and Model Contours'
-)
-
-ax.set_aspect('equal', adjustable='box')
-
-ax.legend(
-    handles=[
-        plt.Line2D([0], [0], color='#D55E00', label='LiveOcean'),
-        plt.Line2D([0], [0], color='#0072B2',
-                   linestyle='--', label='SalishSeaCast'),
-        plt.Line2D([0], [0], color='#009E73', label='SalishSeaModel')
-    ],
-    loc='lower right'
-)
-
-plt.tight_layout()
-
-plt.savefig(
-    'bathymetry_NOAA_contours_comparison.png',
-    dpi=300,
-    bbox_inches='tight'
-)
-
-print('Figure saved to:', Path('bathymetry_NOAA_contours_comparison.png').resolve())
 
 # ============================================================
 # EAST-WEST BATHYMETRY CROSS SECTION: MAIN BASIN
