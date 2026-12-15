@@ -1415,6 +1415,20 @@ plt.savefig(
 plt.show()
 
 # ============================================================
+# PRINT TIME-AVERAGED HYPOXIC AREA
+# ============================================================
+
+print('\nTime-averaged Hypoxic Area by Basin (km²)')
+print('=' * 55)
+
+for basin, values in mean_hyp_area.items():
+
+    print(f'\n{basin}')
+
+    for model, average in values.items():
+        print(f'  {model:<15}: {average:>10.2f} km²')
+
+# ============================================================
 # PLOT TIME AVERAGED HYPOXIC VOLUME
 # ============================================================
 
