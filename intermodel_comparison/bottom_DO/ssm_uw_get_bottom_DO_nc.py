@@ -1,22 +1,23 @@
-
 """
 Calculate bottom dissolved oxygen and hypoxic-layer thickness
-from daily SSM/FVCOMICM NetCDF files.
+from daily SSM/FVCOM-ICM output files.
 
-Input:
-    /dat2/tbottger/SSM/ssm_FVCOMICM_00001.nc
-    ...
-    /dat2/tbottger/SSM/ssm_FVCOMICM_00365.nc
+Input dimensions:
+    time, siglay, node
+    time, siglev, node (interfaces are derived from siglev)
 
-Output:
-    Annual dataset with dimensions (time, local_node).
+Output dimensions:
+    time, local_node
+
+The output retains the FVCOM mesh coordinates and
+connectivity for spatial plotting.
 """
 
 from pathlib import Path
 
 import numpy as np
-import xarray as xr
 import pandas as pd
+import xarray as xr
 
 
 # ============================================================
@@ -26,6 +27,11 @@ import pandas as pd
 year = 2014
 
 input_dir = Path("/dat2/tbottger/SSM")
+
+input_files = [
+    input_dir / f"ssm_FVCOMICM_{day:05d}.nc"
+    for day in range(1, 366)
+]
 
 out_dir = Path(
     f"/dat2/tbottger/SSM/bottom_DO/{year}"
@@ -37,79 +43,38 @@ HYPOXIC_THRESHOLD = 2.0
 ONE_MGL_THRESHOLD = 1.0
 THREE_MGL_THRESHOLD = 3.0
 
-# Expected number of daily files
-N_DAYS = 365
-
-
-# ============================================================
-# FIND INPUT FILES
-# ============================================================
-
-# Match daily files regardless of the exact FVCOM suffix.
-files = sorted(
-    input_dir.glob("ssm_FVCOMICM_*.nc")
-)
-
-if len(files) != N_DAYS:
-    raise ValueError(
-        f"Expected {N_DAYS} daily files, found {len(files)}. "
-        "Check filenames and input directory."
-    )
-
-print(f"Found {len(files)} daily files.")
-
 
 # ============================================================
 # HELPER FUNCTIONS
 # ============================================================
 
-def get_variable(ds, possible_names):
-    """Return the first matching variable from a list of names."""
-
-    for name in possible_names:
-        if name in ds:
-            return ds[name].values
-
-    raise KeyError(
-        f"Could not find any of these variables: {possible_names}"
-    )
-
-
 def add_metadata(ds):
+    """Add descriptive metadata to the output dataset."""
 
     metadata = {
         "depth_bot": (
-            "water column depth at mean sea level", "m"
+            "water column depth at mean sea level",
+            "m",
         ),
         "DO_bot": (
             "dissolved oxygen concentration in bottom sigma layer",
-            "mg/L"
+            "mg/L",
         ),
         "thick_bot": (
-            "thickness of bottom sigma layer", "m"
+            "thickness of bottom sigma layer",
+            "m",
         ),
         "hyp_thick": (
-            "water column thickness with DO <= 2 mg/L", "m"
+            "water column thickness with DO <= 2 mg/L",
+            "m",
         ),
         "one_mgL_thick": (
-            "water column thickness with DO <= 1 mg/L", "m"
+            "water column thickness with DO <= 1 mg/L",
+            "m",
         ),
         "three_mgL_thick": (
-            "water column thickness with DO <= 3 mg/L", "m"
-        ),
-        "SA_bot": (
-            "Absolute salinity in bottom sigma layer", "g/kg"
-        ),
-        "CT_bot": (
-            "Conservative temperature in bottom sigma layer",
-            "degrees C"
-        ),
-        "SA_surf": (
-            "Absolute salinity in surface sigma layer", "g/kg"
-        ),
-        "CT_surf": (
-            "Conservative temperature in surface sigma layer",
-            "degrees C"
+            "water column thickness with DO <= 3 mg/L",
+            "m",
         ),
     }
 
@@ -117,11 +82,17 @@ def add_metadata(ds):
         ds[var_name].attrs["long_name"] = long_name
         ds[var_name].attrs["units"] = units
 
-    ds.attrs["description"] = (
-        "SSM/FVCOMICM bottom dissolved oxygen and "
-        "hypoxic thickness calculated from daily files."
+    ds["depth_bot"].attrs["comment"] = (
+        "Static bathymetric depth h; positive downward."
     )
 
+    ds["x"].attrs["units"] = "m"
+    ds["y"].attrs["units"] = "m"
+
+    ds.attrs["description"] = (
+        "SSM/FVCOM-ICM bottom dissolved oxygen and hypoxic "
+        "thickness calculated from daily model output files."
+    )
     ds.attrs["year"] = year
     ds.attrs["oxygen_units"] = "mg/L"
     ds.attrs["hypoxia_threshold_mgL"] = HYPOXIC_THRESHOLD
@@ -130,220 +101,274 @@ def add_metadata(ds):
 
 
 # ============================================================
-# PROCESS DAILY FILES
+# PROCESS DATA
 # ============================================================
 
-print("\nProcessing daily files...")
+print("Processing started...")
+print(f"Input directory: {input_dir}")
 
-# Store daily results here
-daily_results = []
+# ------------------------------------------------------------
+# Check input files
+# ------------------------------------------------------------
 
-# Static grid information
-h = None
-lon = None
-lat = None
-nv = None
-local_node = None
+missing_files = [
+    fp for fp in input_files
+    if not fp.exists()
+]
 
-original_node_index = None
-original_elem_index = None
+if missing_files:
+    raise FileNotFoundError(
+        f"{len(missing_files)} daily files are missing. "
+        f"First missing file: {missing_files[0]}"
+    )
 
-siglev = None
+print(f"Found {len(input_files)} daily files.")
 
-for day, input_fp in enumerate(files):
+# ------------------------------------------------------------
+# Read static grid data from first file
+# ------------------------------------------------------------
 
-    if day % 30 == 0:
-        print(f"Processing day {day + 1}/{N_DAYS}")
+with xr.open_dataset(input_files[0]) as ds_raw:
+
+    h = ds_raw["h"].values.astype(float)
+
+    siglay = ds_raw["siglay"].values.astype(float)
+    siglev = ds_raw["siglev"].values.astype(float)
+
+    x = ds_raw["x"].values
+    y = ds_raw["y"].values
+
+    # FVCOM connectivity is stored as (three, nele).
+    # Convert to (elem, three) and change from 1-based
+    # to 0-based indexing for Python.
+    nv = (
+        ds_raw["nv"].values.T.astype(np.int32) - 1
+    )
+
+    Nnode = len(h)
+    Nlay = len(siglay)
+    Nelem = nv.shape[0]
+
+    print(f"Nodes: {Nnode}")
+    print(f"Vertical layers: {Nlay}")
+    print(f"Elements: {Nelem}")
+
+# ------------------------------------------------------------
+# Validate vertical coordinates
+# ------------------------------------------------------------
+
+if len(siglev) != Nlay + 1:
+    raise ValueError(
+        "Number of sigma interfaces must equal "
+        "number of sigma layers + 1."
+    )
+
+# This script assumes sigma interfaces run from surface
+# (approximately 0) to bottom (-1).
+if not (
+    np.all(np.diff(siglev) < 0)
+    and np.isclose(siglev[0], 0, atol=1e-5)
+    and np.isclose(siglev[-1], -1, atol=1e-5)
+):
+    raise ValueError(
+        "Unexpected siglev ordering. Inspect siglev before "
+        "calculating physical layer thicknesses."
+    )
+
+# ------------------------------------------------------------
+# Read number of time records per day
+# ------------------------------------------------------------
+
+with xr.open_dataset(input_files[0]) as ds_raw:
+    Ntime_day = ds_raw.sizes["time"]
+
+Nt = len(input_files) * Ntime_day
+
+print(f"Time records per day: {Ntime_day}")
+print(f"Total time records: {Nt}")
+
+# ------------------------------------------------------------
+# Allocate output arrays
+# ------------------------------------------------------------
+
+DO_bot = np.full(
+    (Nt, Nnode), np.nan, dtype=np.float32
+)
+
+thick_bot = np.full(
+    (Nt, Nnode), np.nan, dtype=np.float32
+)
+
+hyp_thick = np.full(
+    (Nt, Nnode), np.nan, dtype=np.float32
+)
+
+one_mgL_thick = np.full(
+    (Nt, Nnode), np.nan, dtype=np.float32
+)
+
+three_mgL_thick = np.full(
+    (Nt, Nnode), np.nan, dtype=np.float32
+)
+
+time_all = []
+
+# ------------------------------------------------------------
+# Calculate oxygen metrics
+# ------------------------------------------------------------
+
+print("Calculating vertical thicknesses and DO metrics...")
+
+# Physical thickness of each sigma layer, expressed as
+# a fraction of the total water-column depth.
+sigma_thickness = np.abs(np.diff(siglev))
+
+for day, input_fp in enumerate(input_files):
+
+    print(
+        f"Processing day {day + 1}/{len(input_files)}: "
+        f"{input_fp.name}"
+    )
 
     with xr.open_dataset(input_fp) as ds_raw:
 
         # ----------------------------------------------------
-        # Read variables
+        # Read daily data
         # ----------------------------------------------------
 
         time = ds_raw["time"].values
 
-        h_day = get_variable(ds_raw, ["h"]).astype(float)
-
-        zeta = get_variable(ds_raw, ["zeta"]).astype(float)
-
-        oxygen = get_variable(
-            ds_raw, ["DOXG", "oxygen", "DO"]
-        ).astype(float)
-
-        salinity = get_variable(
-            ds_raw, ["salinity"]
-        ).astype(float)
-
-        temperature = get_variable(
-            ds_raw, ["temp"]
-        ).astype(float)
-
-        siglev_day = get_variable(
-            ds_raw, ["siglev"]
-        ).astype(float)
-
-        lon_day = get_variable(ds_raw, ["lon"])
-        lat_day = get_variable(ds_raw, ["lat"])
-        nv_day = get_variable(ds_raw, ["nv"])
+        zeta_all = ds_raw["zeta"].values.astype(float)
+        oxygen_all = ds_raw["DOXG"].values.astype(float)
 
         # ----------------------------------------------------
-        # Save static grid information from first file
+        # Validate daily dimensions
         # ----------------------------------------------------
 
-        if day == 0:
-
-            h = h_day.copy()
-            lon = lon_day.copy()
-            lat = lat_day.copy()
-            nv = nv_day.copy()
-            siglev = siglev_day.copy()
-
-            local_node = (
-                ds_raw["local_node"].values.copy()
-                if "local_node" in ds_raw
-                else np.arange(len(h))
+        if oxygen_all.shape != (
+            Ntime_day, Nlay, Nnode
+        ):
+            raise ValueError(
+                f"Unexpected DOXG dimensions in {input_fp.name}: "
+                f"{oxygen_all.shape}"
             )
 
-            original_node_index = (
-                ds_raw["original_node_index"].values.copy()
-                if "original_node_index" in ds_raw
-                else local_node.copy()
-            )
-
-            original_elem_index = (
-                ds_raw["original_elem_index"].values.copy()
-                if "original_elem_index" in ds_raw
-                else np.arange(nv.shape[0])
-            )
-
-            Nnode = len(h)
-            Nlay = oxygen.shape[1]
-
-            print(f"Nodes: {Nnode}")
-            print(f"Layers: {Nlay}")
-            print(f"Elements: {nv.shape[0]}")
-
-            # Check sigma coordinate ordering
-            assert (
-                np.all(np.diff(siglev) < 0)
-                and np.isclose(siglev[0], 0, atol=1e-5)
-                and np.isclose(siglev[-1], -1, atol=1e-5)
-            ), "Unexpected siglev ordering."
-
-        else:
-
-            # Make sure grid is identical between files
-            assert np.array_equal(h, h_day), (
-                f"Bathymetry changed in {input_fp.name}"
-            )
-
-            assert np.array_equal(siglev, siglev_day), (
-                f"Sigma coordinates changed in {input_fp.name}"
-            )
-
-            assert np.array_equal(nv, nv_day), (
-                f"Mesh connectivity changed in {input_fp.name}"
+        if zeta_all.shape != (Ntime_day, Nnode):
+            raise ValueError(
+                f"Unexpected zeta dimensions in {input_fp.name}: "
+                f"{zeta_all.shape}"
             )
 
         # ----------------------------------------------------
-        # Determine dimensions
+        # Convert daily time values to datetime
         # ----------------------------------------------------
 
-        Nt = len(time)
+        # The daily files report time in seconds after midnight.
+        day_start = np.datetime64(f"{year}-01-01") + np.timedelta64(
+            day, "D"
+        )
 
-        assert oxygen.shape == (Nt, Nlay, Nnode)
-        assert zeta.shape == (Nt, Nnode)
+        time_datetime = (
+            day_start
+            + time.astype("timedelta64[s]")
+        )
 
-        # ----------------------------------------------------
-        # Allocate daily arrays
-        # ----------------------------------------------------
-
-        DO_bot = np.full((Nt, Nnode), np.nan)
-        thick_bot = np.full((Nt, Nnode), np.nan)
-
-        hyp_thick = np.full((Nt, Nnode), np.nan)
-        one_mgL_thick = np.full((Nt, Nnode), np.nan)
-        three_mgL_thick = np.full((Nt, Nnode), np.nan)
-
-        SA_bot = np.full((Nt, Nnode), np.nan)
-        CT_bot = np.full((Nt, Nnode), np.nan)
-
-        SA_surf = np.full((Nt, Nnode), np.nan)
-        CT_surf = np.full((Nt, Nnode), np.nan)
+        time_all.extend(time_datetime)
 
         # ----------------------------------------------------
-        # Calculate vertical thicknesses and DO metrics
+        # Process each time record
         # ----------------------------------------------------
 
-        for t in range(Nt):
+        for t in range(Ntime_day):
 
-            zeta_t = zeta[t, :]
-            oxy = oxygen[t, :, :]
+            time_index = day * Ntime_day + t
 
-            sal = salinity[t, :, :]
-            temp = temperature[t, :, :]
+            zeta = zeta_all[t, :]
+            oxy = oxygen_all[t, :, :]
 
-            # Physical FVCOM interfaces
-            z_w = (
-                zeta_t[None, :]
-                + siglev[:, None]
-                * (h[None, :] + zeta_t[None, :])
+            # ------------------------------------------------
+            # Calculate total water-column depth
+            # ------------------------------------------------
+
+            # Water-column depth = h + zeta
+            water_depth = h + zeta
+
+            # ------------------------------------------------
+            # Calculate physical layer thicknesses
+            # ------------------------------------------------
+
+            # Physical layer thickness:
+            #
+            # dz = abs(diff(siglev)) * (h + zeta)
+            #
+            # Result shape: (siglay, node)
+
+            dz = (
+                sigma_thickness[:, None]
+                * water_depth[None, :]
             )
 
-            # Physical layer thickness
-            dz = np.abs(np.diff(z_w, axis=0))
+            # ------------------------------------------------
+            # Identify valid water columns
+            # ------------------------------------------------
 
-            # Valid water columns
             valid_column = (
                 np.isfinite(h)
-                & np.isfinite(zeta_t)
+                & np.isfinite(zeta)
+                & np.isfinite(water_depth)
                 & (h > 0)
-                & ((h + zeta_t) > 0)
+                & (water_depth > 0)
             )
 
             valid_oxygen = np.isfinite(oxy)
 
-            # Bottom layer
-            DO_bot[t, :] = oxy[-1, :]
-            SA_bot[t, :] = sal[-1, :]
-            CT_bot[t, :] = temp[-1, :]
+            # ------------------------------------------------
+            # Bottom-layer oxygen and thickness
+            # ------------------------------------------------
 
-            thick_bot[t, :] = dz[-1, :]
+            # Last sigma layer is nearest the seabed.
+            DO_bot[time_index, :] = oxy[-1, :]
 
-            # Surface layer
-            SA_surf[t, :] = sal[0, :]
-            CT_surf[t, :] = temp[0, :]
+            thick_bot[time_index, :] = dz[-1, :]
 
-            # Hypoxic thickness
-            hyp_thick[t, :] = np.sum(
+            # ------------------------------------------------
+            # Hypoxic and low-oxygen thickness
+            # ------------------------------------------------
+
+            # Missing oxygen values are not counted as hypoxic.
+            # Columns without any valid oxygen are reset to NaN.
+
+            hyp_thick[time_index, :] = np.sum(
                 np.where(
                     valid_oxygen & (oxy <= HYPOXIC_THRESHOLD),
                     dz,
-                    0.0
+                    0.0,
                 ),
-                axis=0
+                axis=0,
             )
 
-            one_mgL_thick[t, :] = np.sum(
+            one_mgL_thick[time_index, :] = np.sum(
                 np.where(
                     valid_oxygen & (oxy <= ONE_MGL_THRESHOLD),
                     dz,
-                    0.0
+                    0.0,
                 ),
-                axis=0
+                axis=0,
             )
 
-            three_mgL_thick[t, :] = np.sum(
+            three_mgL_thick[time_index, :] = np.sum(
                 np.where(
                     valid_oxygen & (oxy <= THREE_MGL_THRESHOLD),
                     dz,
-                    0.0
+                    0.0,
                 ),
-                axis=0
+                axis=0,
             )
 
-            # Invalid columns
+            # ------------------------------------------------
+            # Mask invalid columns
+            # ------------------------------------------------
+
             invalid_column = (
                 ~valid_column
                 | ~np.any(valid_oxygen, axis=0)
@@ -352,125 +377,96 @@ for day, input_fp in enumerate(files):
             for arr in (
                 hyp_thick,
                 one_mgL_thick,
-                three_mgL_thick
+                three_mgL_thick,
             ):
-                arr[t, invalid_column] = np.nan
+                arr[time_index, invalid_column] = np.nan
 
-            for arr in (
-                DO_bot,
-                thick_bot,
-                SA_bot,
-                CT_bot,
-                SA_surf,
-                CT_surf
-            ):
-                arr[t, ~valid_column] = np.nan
+            DO_bot[time_index, ~valid_column] = np.nan
+            thick_bot[time_index, ~valid_column] = np.nan
 
-        # ----------------------------------------------------
-        # Assemble daily dataset
-        # ----------------------------------------------------
+            # Also mask bottom DO where bottom oxygen is missing.
+            DO_bot[time_index, ~np.isfinite(oxy[-1, :])] = np.nan
 
-        ds_day = xr.Dataset(
-            data_vars={
-                "DO_bot": (
-                    ("time", "local_node"), DO_bot
-                ),
-                "thick_bot": (
-                    ("time", "local_node"), thick_bot
-                ),
-                "hyp_thick": (
-                    ("time", "local_node"), hyp_thick
-                ),
-                "one_mgL_thick": (
-                    ("time", "local_node"), one_mgL_thick
-                ),
-                "three_mgL_thick": (
-                    ("time", "local_node"), three_mgL_thick
-                ),
-                "SA_bot": (
-                    ("time", "local_node"), SA_bot
-                ),
-                "CT_bot": (
-                    ("time", "local_node"), CT_bot
-                ),
-                "SA_surf": (
-                    ("time", "local_node"), SA_surf
-                ),
-                "CT_surf": (
-                    ("time", "local_node"), CT_surf
-                ),
-            },
-            coords={
-                "time": time,
-                "local_node": local_node
-            }
-        )
+# ------------------------------------------------------------
+# Assemble output dataset
+# ------------------------------------------------------------
 
-        daily_results.append(ds_day)
+print("Assembling output dataset...")
 
-# ============================================================
-# COMBINE ALL DAYS
-# ============================================================
+coords = {
+    "time": np.array(time_all),
+    "local_node": np.arange(Nnode),
+}
 
-print("\nCombining daily datasets...")
-
-ds_out = xr.concat(
-    daily_results,
-    dim="time"
+ds_out = xr.Dataset(
+    data_vars={
+        "depth_bot": (
+            ("local_node",),
+            h.astype(np.float32),
+        ),
+        "DO_bot": (
+            ("time", "local_node"),
+            DO_bot,
+        ),
+        "thick_bot": (
+            ("time", "local_node"),
+            thick_bot,
+        ),
+        "hyp_thick": (
+            ("time", "local_node"),
+            hyp_thick,
+        ),
+        "one_mgL_thick": (
+            ("time", "local_node"),
+            one_mgL_thick,
+        ),
+        "three_mgL_thick": (
+            ("time", "local_node"),
+            three_mgL_thick,
+        ),
+        "x": (
+            ("local_node",),
+            x,
+        ),
+        "y": (
+            ("local_node",),
+            y,
+        ),
+        "nv": (
+            ("elem", "three"),
+            nv,
+        ),
+    },
+    coords={
+        **coords,
+        "elem": np.arange(Nelem),
+        "three": np.arange(3),
+    },
 )
 
-# Sort chronologically
-ds_out = ds_out.sortby("time")
-
-# Add static grid variables
-ds_out["depth_bot"] = (
-    ("local_node",), h
-)
-
-ds_out["lon"] = (
-    ("local_node",), lon
-)
-
-ds_out["lat"] = (
-    ("local_node",), lat
-)
-
-ds_out["nv"] = (
-    ("elem", "three"), nv
-)
-
-ds_out["original_node_index"] = (
-    ("local_node",), original_node_index
-)
-
-ds_out["original_elem_index"] = (
-    ("elem",), original_elem_index
-)
-
-ds_out = ds_out.assign_coords(
-    elem=np.arange(nv.shape[0]),
-    three=np.arange(3)
-)
-
-# Add metadata
 ds_out = add_metadata(ds_out)
 
+# Preserve useful source metadata.
 ds_out.attrs["source_directory"] = str(input_dir)
-ds_out.attrs["source_file_count"] = len(files)
-ds_out.attrs["vertical_coordinate"] = (
-    "FVCOM sigma coordinates; physical interfaces calculated "
-    "from h, zeta, and siglev."
+ds_out.attrs["source_files"] = (
+    f"ssm_FVCOMICM_00001.nc through "
+    f"ssm_FVCOMICM_{len(input_files):05d}.nc"
 )
 
-# ============================================================
-# SAVE
-# ============================================================
+ds_out.attrs["vertical_coordinate"] = (
+    "FVCOM sigma coordinates; physical layer thickness "
+    "calculated from h, zeta, and siglev"
+)
+
+# ------------------------------------------------------------
+# Save
+# ------------------------------------------------------------
 
 output_fp = out_dir / (
-    f"SSM_UW_{year}_pugetsound_bottom_DO_info.nc"
+    f"SSM_UW_{year}_bottom_DO_info.nc"
 )
 
-print(f"\nSaving: {output_fp}")
+print(f"Saving: {output_fp}")
 
 encoding = {
     name: {"zlib": True, "complevel": 4}
@@ -478,15 +474,8 @@ encoding = {
     if ds_out[name].dtype.kind == "f"
 }
 
-ds_out.to_netcdf(
-    output_fp,
-    encoding=encoding
-)
+ds_out.to_netcdf(output_fp, encoding=encoding)
 
 ds_out.close()
 
-for ds_day in daily_results:
-    ds_day.close()
-
-print("\nDone!")
-print(f"Output: {output_fp}")
+print("Done.")
