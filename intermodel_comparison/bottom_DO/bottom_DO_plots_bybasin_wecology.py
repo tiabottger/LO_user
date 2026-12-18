@@ -62,6 +62,22 @@ ds_SSM_ecology= xr.open_dataset(
     in_dir / 'SSM_ecology_2014_pugetsound_bottom_DO_info.nc'
 )
 
+# READ Hypoxic area from Mike Brett's xlsx file
+SSM_hypoxic_area = pd.read_excel(
+    in_dir / 'SSM_2014_bottom_hypoxic_area.xlsx',
+    sheet_name='Sheet1',
+    header=0,
+    index_col=0
+)
+# convert Julian day to datetime
+SSM_hypoxic_area['Datetime'] = (
+    pd.Timestamp(f'{year}-01-01') +
+    pd.to_timedelta(
+        SSM_hypoxic_area['Julian Day'],
+        unit='D'
+    )
+)
+
 # READ Puget Sound BASIN MASKS
 basin_mask_ds = xr.open_dataset(
     Ldir['LOu'] /
@@ -1515,6 +1531,60 @@ plt.savefig(
     bbox_inches='tight'
 )
 plt.show()
+
+# ============================================================
+# SAVE HYPOXIC AREA TIMESERIES TO CSV
+# ============================================================
+
+# Create individual time series
+hypoxic_area_df = pd.concat([
+
+    pd.Series(
+        hyp_area_LO_ts_ps,
+        index=pd.to_datetime(ds_LO['ocean_time'].values),
+        name='LO'
+    ),
+
+    pd.Series(
+        hyp_area_SSC_ts_ps,
+        index=pd.to_datetime(ds_LO['ocean_time'].values),
+        name='SSC'
+    ),
+    
+    pd.Series(
+        hyp_area_SSM_ts_ps,
+        index=pd.to_datetime(ds_SSM['time'].values),
+        name='SSM_PNNL'
+    ),
+
+    pd.Series(
+        hyp_area_SSM_ecology_ts_ps,
+        index=pd.to_datetime(time_SSM_ecology),
+        name='SSM_Ecology'
+    ),
+
+    pd.Series(
+        SSM_hypoxic_area['Control'].values,
+        index=pd.to_datetime(SSM_hypoxic_area['Datetime']),
+        name='SSM_UW'
+    )
+
+], axis=1)
+
+# Sort chronologically
+hypoxic_area_df = hypoxic_area_df.sort_index()
+
+# Name index
+hypoxic_area_df.index.name = 'Datetime'
+
+# Save CSV
+hypoxic_area_df.to_csv(
+    in_dir / 'hypoxic_area_timeseries_comparison.csv',
+    index=True,
+    float_format='%.4f'
+)
+
+print(hypoxic_area_df.head())
 
 # ============================================================
 # PLOT HYPOXIC AREA AND VOLUME TS
