@@ -1553,13 +1553,15 @@ hypoxic_area_df = pd.concat([
     
     pd.Series(
         hyp_area_SSM_ts_ps,
-        index=pd.to_datetime(ds_SSM['time'].values),
+        #index=pd.to_datetime(ds_SSM['time'].values),
+        index=pd.to_datetime(SSM_hypoxic_area['Datetime']),
         name='SSM_PNNL'
     ),
 
     pd.Series(
         hyp_area_SSM_ecology_ts_ps,
-        index=pd.to_datetime(time_SSM_ecology),
+        #index=pd.to_datetime(time_SSM_ecology),
+        index=pd.to_datetime(SSM_hypoxic_area['Datetime']),
         name='SSM_Ecology'
     ),
 
